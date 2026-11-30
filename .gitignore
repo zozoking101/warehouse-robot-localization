@@ -1,0 +1,12 @@
+# ROS 2 / Colcon build artifacts
+warehouse_ws/build/
+warehouse_ws/install/
+warehouse_ws/log/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+venv/
+.venv/
