@@ -79,11 +79,12 @@ def generate_launch_description():
         }.items()
     )
 
-    # Spawn TurtleBot3 in the warehouse
+    # Spawn the locally modified TurtleBot3 model
     spawn_turtlebot_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(
-                launch_file_dir,
+                get_package_share_directory('wh_localization'),
+                'launch',
                 'spawn_turtlebot3.launch.py'
             )
         ),

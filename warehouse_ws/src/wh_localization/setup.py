@@ -27,6 +27,9 @@ setup(
             os.path.join('share', package_name, 'worlds'),
             glob('worlds/*.sdf'),
         ),
+        (os.path.join('share', package_name, 'models', 'turtlebot3_waffle'),
+         glob('models/turtlebot3_waffle/*'),
+         ),
         (
             os.path.join('share', package_name, 'config'),
             glob('config/*'),
