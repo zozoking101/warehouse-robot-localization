@@ -4,83 +4,141 @@
 
 This document describes the ROS 2 topics used by the Warehouse Robot Localization project.
 
-It records the topics exposed by the initial TurtleBot3 Gazebo simulation and identifies additional topics planned for the sensor-fusion architecture.
+It covers the TurtleBot3 Waffle simulation, sensor corruption pipeline, localization outputs, ground-truth integration and experiment evaluation.
 
-Topic types and publisher/subscriber details must be verified against the running ROS 2 graph before being treated as confirmed.
+The topic inventory distinguishes between topics provided by the simulation and topics introduced by the localization architecture. Topic types and endpoint information should be confirmed against the running ROS 2 graph when changes are made.
 
-## 2. Existing Simulation Topics
+## 2. Simulation Topics
 
-The following topics were observed using:
+The following topics are provided by the TurtleBot3 Gazebo simulation or its ROS-Gazebo bridges.
 
-```bash
-ros2 topic list
+| Topic | ROS message type | Purpose | Status |
+|---|---|---|---|
+| `/odom` | `nav_msgs/msg/Odometry` | Wheel-odometry measurements | Verified |
+| `/imu` | `sensor_msgs/msg/Imu` | Linear acceleration and angular velocity measurements | Verified |
+| `/scan` | `sensor_msgs/msg/LaserScan` | LiDAR range measurements | Verified |
+| `/cmd_vel` | `geometry_msgs/msg/TwistStamped` | Velocity commands sent to the Waffle robot | Verified with `stamped:=true` |
+| `/joint_states` | `sensor_msgs/msg/JointState` | Robot joint positions and velocities | Observed |
+| `/tf` | `tf2_msgs/msg/TFMessage` | Dynamic coordinate-frame transformations | Observed |
+| `/tf_static` | `tf2_msgs/msg/TFMessage` | Static coordinate-frame transformations | Observed |
+| `/clock` | `rosgraph_msgs/msg/Clock` | Gazebo simulation time | Observed |
+| `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Camera calibration information | Observed |
+| `/camera/image_raw` | `sensor_msgs/msg/Image` | Raw camera images | Observed |
+| `/camera/image_raw/compressed` | To be verified | Compressed camera image transport | Observed |
+| `/camera/image_raw/compressedDepth` | To be verified | Depth-compressed image transport | Observed |
+| `/camera/image_raw/theora` | To be verified | Theora image transport | Observed |
+| `/camera/image_raw/zstd` | To be verified | Zstandard-compressed image transport | Observed |
+| `/robot_description` | To be verified | Robot description data | Observed |
+| `/parameter_events` | `rcl_interfaces/msg/ParameterEvent` | Notifications of ROS parameter changes | Observed |
+| `/rosout` | `rcl_interfaces/msg/Log` | ROS logging messages | Observed |
+
+The camera and robot-description topics are auxiliary simulation topics. They are not currently used by the localization pipeline.
+
+### 2.1 Obstacle Control Topics
+
+The experiment launch starts the obstacle patrol controller and bridges its velocity commands to Gazebo.
+
+| Topic | ROS message type | Publisher | Purpose |
+|---|---|---|---|
+| `/obs1/cmd_vel` | `geometry_msgs/msg/Twist` | `obstacle_patrol` | Controls obstacle 1 movement |
+| `/obs2/cmd_vel` | `geometry_msgs/msg/Twist` | `obstacle_patrol` | Controls obstacle 2 movement |
+
+These topics are used when obstacle patrol is enabled through `patrol:=true`.
+
+### 2.2 Ground-Truth Topic
+
+The Waffle robot's ground-truth pose is exposed through:
+
+| Topic | ROS message type | Gazebo source type | Purpose |
+|---|---|---|---|
+| `/model/waffle/pose` | `tf2_msgs/msg/TFMessage` | `gz.msgs.Pose_V` | Provides the simulated robot pose |
+
+The topic is created by bridging the Gazebo model pose publisher in the local Waffle model.
+
+The robot is identified by:
+
+```text
+child_frame_id: waffle
 ```
 
-| Topic | Expected message type | Purpose | Status |
-|---|---|---|---|
-| `/odom` | `nav_msgs/msg/Odometry` | Robot wheel-odometry estimate | Observed; verify type |
-| `/imu` | `sensor_msgs/msg/Imu` | Linear acceleration and angular velocity measurements | Observed; verify type |
-| `/scan` | `sensor_msgs/msg/LaserScan` | LiDAR distance measurements | Observed; verify type |
-| `/cmd_vel` | `geometry_msgs/msg/TwistStamped` | Velocity commands sent to the robot | Observed; verify type |
-| `/joint_states` | `sensor_msgs/msg/JointState` | Robot joint positions and velocities | Observed; verify type |
-| `/tf` | `tf2_msgs/msg/TFMessage` | Dynamic coordinate-frame transformations | Observed; verify type |
-| `/tf_static` | `tf2_msgs/msg/TFMessage` | Static coordinate-frame transformations | Observed; verify type |
-| `/clock` | `rosgraph_msgs/msg/Clock` | Simulation time | Observed; verify type |
-| `/obs1/cmd_vel` | `geometry_msgs/msg/Twist` | Velocity commands controlling obstacle 1's patrol movement | Observed; publishing commands |
-| `/obs2/cmd_vel` | `geometry_msgs/msg/Twist` | Velocity commands controlling obstacle 2's patrol movement | Observed; publishing commands |
-| `/world/warehouse/dynamic_pose/info` | `tf2_msgs/msg/TFMessage` (ROS 2 bridge) / `gz.msgs.Pose_V` (Gazebo source) | Gazebo ground-truth poses for models and links, including the Waffle robot | Gazebo source verified; Waffle identified as `waffle` (entity ID 158); ROS 2 TF conversion does not preserve frame names |
-| `/odom_noisy` | `nav_msgs/msg/Odometry` | Wheel odometry with controlled speed scaling error and Gaussian noise | Verified; published by `corrupt_odom` |
-| `/imu_noisy` | `sensor_msgs/msg/Imu` | IMU data with controlled Z-axis gyro bias and Gaussian noise | Verified; published by `corrupt_imu` |
-| `/robot_description` | To be verified | Robot description data | Observed; verify type |
-| `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Camera calibration information | Observed; verify type |
-| `/camera/image_raw` | `sensor_msgs/msg/Image` | Raw camera images | Observed; verify type |
-| `/camera/image_raw/compressed` | `sensor_msgs/msg/CompressedImage` | Compressed camera images | Observed; verify type |
-| `/camera/image_raw/compressedDepth` | To be verified | Depth-compressed camera image transport | Observed; verify type |
-| `/camera/image_raw/theora` | To be verified | Theora camera image transport | Observed; verify type |
-| `/camera/image_raw/zstd` | To be verified | Zstandard-compressed camera image transport | Observed; verify type |
-| `/parameter_events` | `rcl_interfaces/msg/ParameterEvent` | Notifications of ROS parameter changes | Observed; verify type |
-| `/rosout` | `rcl_interfaces/msg/Log` | ROS logging messages | Observed; verify type |
+The ground-truth topic is used by:
 
-**Note:** The message types above are expected standard types where indicated. Confirm them using the commands in Section 5 before treating them as verified.
+- `waypoint_driver` for waypoint navigation.
+- `evaluator` for localization performance measurement.
 
-### Measured Rates (initial run, 2026-12-01)
+Ground truth is not used as an input to the EKF or dead-reckoning calculations.
 
-Measured in WSL2 with a single `ros_gz_bridge` (`turtlebot3_waffle_bridge.yaml`) and one publisher per topic.
+**Previous implementation:** `/world/warehouse/dynamic_pose/info` was investigated during development but was replaced by `/model/waffle/pose` for the current implementation. It should not be used in the experiment launch configuration.
 
-Simulation speed: average Real Time Factor ~0.12 over the run (245 s sim time in 2106 s real time). This is below the 0.5 target, so the simulation is running slowly.
+## 3. Localization and Experiment Topics
 
-| Topic | Wall-clock rate | Sim-time rate | Status |
-|---|---|---|---|
-| `/scan` | ~1.2 Hz | 10.0 Hz (`--use-sim-time`) | Verified |
-| `/imu` | ~24 Hz | 200.0 Hz (`--use-sim-time`) | Verified |
-| `/odom` | ~6.2 Hz | 50.0 Hz (`--use-sim-time`) | Verified |
+The following topics are introduced by the project nodes.
 
-Rates must be re-measured with `--use-sim-time` or after improving the RTF before they are used to tune the EKF.
+| Topic | ROS message type | Publisher | Subscriber / Consumer | Purpose |
+|---|---|---|---|---|
+| `/odom_noisy` | `nav_msgs/msg/Odometry` | `corrupt_odom` | `ekf_node` | Wheel odometry with controlled scaling errors and noise |
+| `/imu_noisy` | `sensor_msgs/msg/Imu` | `corrupt_imu` | `ekf_node` | IMU measurements with injected gyro bias and noise |
+| `/ekf/odom` | `nav_msgs/msg/Odometry` | `ekf_node` | `evaluator` | EKF pose estimate |
+| `/dr/odom` | `nav_msgs/msg/Odometry` | `ekf_node` | `evaluator` | Dead-reckoning pose estimate using noisy odometry |
+ 
+The dead-reckoning calculation is implemented within `ekf_node`. It is not a separate ROS executable.
 
-Wall-clock rates are low only because of the low RTF. Sim-time rates are the ones to use for EKF tuning. Measure `/imu` and `/odom` with:
+The waypoint driver also publishes velocity commands to `/cmd_vel`.
 
-    ros2 topic hz /imu --use-sim-time
-    ros2 topic hz /odom --use-sim-time
+### 3.1 Sensor Corruption Configuration
 
-## 3. Planned Project Topics
+The corruption nodes introduce controlled measurement errors to evaluate localization performance.
 
-These topics belong to the proposed localization architecture. They should appear in the live ROS graph only after their corresponding nodes have been implemented and launched.
+| Parameter | Wheel odometry | IMU |
+|---|---|---|
+| Input topic | `/odom` | `/imu` |
+| Output topic | `/odom_noisy` | `/imu_noisy` |
+| Scaling error | Linear speed: 2%; angular rate: 5% | None |
+| Injected bias | None | Z-axis gyro: 0.02 rad/s by default |
+| Noise standard deviation | Linear speed: 0.03 m/s; angular rate: 0.05 rad/s | Gyroscope: 0.005 rad/s |
+| Random seed | Experiment `seed` argument | Experiment `seed` argument |
 
-| Topic | Planned message type | Publisher | Purpose |
-|---|---|---|---|
-| `/odom_noisy` | `nav_msgs/msg/Odometry` | `corrupt_odom` | Odometry measurements with an injected 2% speed scale error |
-| `/imu_noisy` | `sensor_msgs/msg/Imu` | `corrupt_imu` | IMU measurements with an injected gyroscope bias |
-| `/ekf/odom` | `nav_msgs/msg/Odometry` | `ekf_node` | Pose estimate produced by the EKF |
-| `/dr/odom` | `nav_msgs/msg/Odometry` | Dead-reckoning estimator | Pose estimate without LiDAR landmark corrections |
-| `/cmd_vel` | `geometry_msgs/msg/TwistStamped` | `waypoint_driver` | Velocity commands used to drive the robot through the warehouse |
+The `run_experiment.launch.py` file passes the selected experiment seed to both corruption nodes. The gyro bias is configurable through the `gyro_bias` launch argument.
 
-The final message types and topic names may change as the implementation develops.
+### 3.2 Localization Data Flow
 
-## 4. Robot Configuration
+The main localization pipeline is:
 
-### Initial Spawn Pose
+```text
+                     Gazebo Warehouse
+                            |
+              +-------------+-------------+
+              |             |             |
+            /odom          /imu          /scan
+              |             |             |
+        corrupt_odom   corrupt_imu        |
+              |             |             |
+         /odom_noisy    /imu_noisy         |
+              |             |             |
+              +-------------+-------------+
+                            |
+                        ekf_node
+                            |
+                 +----------+----------+
+                 |                     |
+             /ekf/odom              /dr/odom
+                 |                     |
+                 +----------+----------+
+                            |
+                        evaluator
+                            |
+                  Localization Metrics
+```
 
-The TurtleBot3 Waffle is spawned in the Gazebo warehouse world at:
+The evaluator also receives ground truth from `/model/waffle/pose`.
+
+The waypoint driver uses the same ground-truth topic to navigate the robot through the predefined warehouse route.
+
+## 4. Robot and Warehouse Configuration
+
+### 4.1 Initial Spawn Pose
+
+The TurtleBot3 Waffle is spawned in the warehouse at:
 
 | Parameter | Value |
 |---|---:|
@@ -88,131 +146,164 @@ The TurtleBot3 Waffle is spawned in the Gazebo warehouse world at:
 | Y position | 0.0 m |
 | Yaw | 0.0 rad |
 
-The initial pose is expressed in the warehouse world coordinate frame.
+The pose is expressed in the warehouse world coordinate frame.
 
-The EKF and dead-reckoning estimators will use this initial pose for their state initialization. Gazebo ground truth will only be used by the evaluator and waypoint driver, not by the estimators.
+The EKF and dead-reckoning states are initialized using this pose. The evaluator uses Gazebo ground truth to measure localization errors.
 
-### LiDAR and Robot Model
+### 4.2 Robot Frames and LiDAR Configuration
 
 | Parameter | Value | Source |
 |---|---|---|
-| LiDAR frame | `base_scan` | `ros2 topic echo /scan --once` |
-| Robot base frame | `base_link` | `tf2_echo` |
-| LiDAR offset from `base_link` (x, y, z) | -0.064 m, 0.000 m, 0.122 m | `ros2 run tf2_ros tf2_echo base_link base_scan` |
-| LiDAR rotation relative to `base_link` | 0 rad (roll, pitch, yaw) | `tf2_echo` |
-| Gazebo model name | `waffle` | `gz model --list` |
+| Robot model | `waffle` | Gazebo model name |
+| Robot base frame | `base_link` | TF inspection |
+| LiDAR frame | `base_scan` | `/scan` inspection |
+| LiDAR X offset | -0.064 m | TF inspection |
+| LiDAR Y offset | 0.000 m | TF inspection |
+| LiDAR Z offset | 0.122 m | TF inspection |
+| LiDAR rotation | 0 rad roll, pitch and yaw | TF inspection |
 
-The filter uses the LiDAR x offset of -0.064 m to convert scan points from the LiDAR frame into the robot frame. This differs from the -0.032 m shown in the implementation guide, so use the measured value.
+The measured LiDAR X offset of -0.064 m is used in the landmark observation processing code to convert LiDAR observations into the robot base frame.
 
-The Gazebo world also contains `ground`, four walls, `shelf0`-`shelf1`, `pillar0`-`pillar5` and `obs1`-`obs2`. The `waffle` model is the robot.
+The measured value is used instead of the -0.032 m value appearing in an earlier implementation example.
 
-## 5. Data Flow
+### 4.3 Warehouse Entities
 
-### Sensor inputs
+The warehouse simulation contains:
 
-- `/odom`: wheel-odometry estimate, 50 Hz (sim time).
-- `/imu`: angular velocity and linear acceleration, 200 Hz (sim time).
-- `/scan`: LiDAR range measurements used to identify known warehouse pillars, 10 Hz (sim time).
+- Ground plane
+- Four boundary walls
+- Two shelves: `shelf0` and `shelf1`
+- Six pillars: `pillar0` through `pillar5`
+- Two moving obstacles: `obs1` and `obs2`
+- TurtleBot3 Waffle robot: `waffle`
 
-### Sensor corruption
+### 4.4 Landmark Coordinates
 
-- `corrupt_odom` subscribes to `/odom` and publishes the modified measurements on `/odom_noisy`.
-- `corrupt_imu` subscribes to `/imu` and publishes the modified measurements on `/imu_noisy`.
+The six known pillar landmarks are defined in `config/landmarks.yaml`.
 
-#### Sensor corruption configuration
+| Landmark index | X (m) | Y (m) |
+|---:|---:|---:|
+| 0 | -8.0 | -5.0 |
+| 1 | -8.0 | 5.0 |
+| 2 | 0.0 | -5.5 |
+| 3 | 0.0 | 5.5 |
+| 4 | 8.0 | -5.0 |
+| 5 | 8.0 | 5.0 |
 
-| Parameter | Wheel Odometry | IMU |
-|---|---|---|
-| Input topic | `/odom` | `/imu` |
-| Output topic | `/odom_noisy` | `/imu_noisy` |
-| Scaling error | Speed: 2%; yaw rate: 5% | N/A |
-| Bias | N/A | Z-axis gyro: 0.02 rad/s |
-| Noise standard deviation | Forward speed: 0.03 m/s; yaw rate: 0.05 rad/s | Gyroscope: 0.005 rad/s |
-| Random seed | 0 | 1 |
+These coordinates are expressed in the warehouse world frame.
 
-### Localization
+## 5. Measured Sensor Rates
 
-- `ekf_node` uses `/odom_noisy`, `/imu_noisy` and `/scan`.
-- The EKF publishes its estimated robot pose on `/ekf/odom`.
-- The dead-reckoning estimator publishes its estimate on `/dr/odom`.
-- All nodes must run with `use_sim_time:=true`.
+### Initial Simulation Measurements — 1 December 2026
 
-### Evaluation
+The initial topic rates were measured in WSL2 using the TurtleBot3 Waffle Gazebo bridge configuration.
 
-The evaluator compares the localization estimates against Gazebo ground truth.
+The simulation achieved an approximate Real-Time Factor (RTF) of 0.12 during this measurement.
 
-Ground truth is reserved for evaluation and waypoint driving. It must not be used as an input to either localization estimator.
+| Topic | Wall-clock rate | Simulation-time rate |
+|---|---:|---:|
+| `/scan` | ~1.2 Hz | 10 Hz |
+| `/imu` | ~24 Hz | 200 Hz |
+| `/odom` | ~6.2 Hz | 50 Hz |
+
+The simulation advanced approximately 245 seconds of simulation time over 2,106 seconds of wall-clock time during the recorded measurement.
+
+The low RTF means wall-clock rates were substantially lower than the configured simulation rates.
+
+Simulation-time rates are the relevant reference when examining sensor timing and configuring the EKF.
+
+These measurements are historical baseline measurements. Actual RTF and wall-clock rates may vary with system load.
+
+### Rate Verification Commands
+
+Measure the topics using simulation time:
+
+```bash
+ros2 topic hz /scan --use-sim-time
+ros2 topic hz /imu --use-sim-time
+ros2 topic hz /odom --use-sim-time
+```
 
 ## 6. Verification Commands
 
-Run these commands while the TurtleBot3 simulation is active.
+Run the commands below while the relevant simulation or experiment nodes are active.
 
-### List all available topics
+### 6.1 List Available Topics
 
 ```bash
 ros2 topic list
 ```
 
-### Check the message type of an individual topic
+### 6.2 Verify Message Types
 
 ```bash
 ros2 topic type /odom
 ros2 topic type /imu
 ros2 topic type /scan
 ros2 topic type /cmd_vel
+ros2 topic type /odom_noisy
+ros2 topic type /imu_noisy
+ros2 topic type /ekf/odom
+ros2 topic type /dr/odom
+ros2 topic type /model/waffle/pose
 ```
 
-Repeat for other topics as required.
-
-### Inspect publishers and subscribers
+### 6.3 Inspect Publishers and Subscribers
 
 ```bash
-ros2 topic info /odom
-ros2 topic info /imu
-ros2 topic info /scan
-ros2 topic info /cmd_vel
-```
-
-For more detailed endpoint information:
-
-```bash
+ros2 topic info -v /odom
+ros2 topic info -v /imu
+ros2 topic info -v /scan
 ros2 topic info -v /cmd_vel
+ros2 topic info -v /ekf/odom
+ros2 topic info -v /dr/odom
 ```
 
-### Inspect live messages
+### 6.4 Inspect Messages
 
 ```bash
-ros2 topic echo /odom
-ros2 topic echo /imu
+ros2 topic echo /odom --once
+ros2 topic echo /imu --once
 ros2 topic echo /scan --once
+ros2 topic echo /ekf/odom --once
+ros2 topic echo /dr/odom --once
+ros2 topic echo /model/waffle/pose --once
 ```
 
-Press `Ctrl + C` to stop a continuously running command.
-
-### Measure rates in simulation time
+### 6.5 Measure Topic Rates
 
 ```bash
 ros2 topic hz /scan --use-sim-time
+ros2 topic hz /imu --use-sim-time
+ros2 topic hz /odom --use-sim-time
+ros2 topic hz /ekf/odom --use-sim-time
+ros2 topic hz /dr/odom --use-sim-time
 ```
+
+Press `Ctrl+C` to stop continuously running commands.
+
 ## 7. Implementation Status
 
 | Component | Status |
 |---|---|
-| TurtleBot3 Gazebo simulation | Verified running (low RTF ~0.12; performance fix pending) |
-| Initial topic discovery | Completed |
-| Existing topic message-type verification | Pending (`ros2 topic type` checks) |
-| `/scan` rate verification | Verified: 10 Hz in sim time |
-| `/imu` rate verification | Verified: 200 Hz in sim time |
-| `/odom` rate verification | Verified: 50 Hz in sim time |
-| LiDAR frame, offset and model name recorded | Completed |
-| Source of unexplained `/cmd_vel` motion | Open (`ros2 topic info -v /cmd_vel`) |
-| Odometry corruption node | Implemented; output verification pending |
-| IMU corruption node | Implemented; output verification pending |
-| EKF localization node | Not implemented |
-| Dead-reckoning estimator | Not implemented |
-| LiDAR landmark detection | Not implemented |
-| Ground-truth evaluator | Not implemented |
-| Experimental CSV logging | Not implemented |
+| Gazebo warehouse simulation | Implemented and running |
+| TurtleBot3 Waffle model | Implemented |
+| Initial ROS 2 topic discovery | Completed |
+| Initial sensor rate measurements | Completed |
+| Robot and LiDAR frame measurements | Completed |
+| Known landmark configuration | Implemented |
+| Odometry corruption node | Implemented |
+| IMU corruption node | Implemented |
+| EKF core | Implemented |
+| ROS 2 EKF node | Implemented and exercised |
+| Dead-reckoning calculation | Implemented within `ekf_node` |
+| LiDAR cluster extraction and landmark association | Implemented |
+| Gazebo ground-truth pose publisher and bridge | Implemented |
+| Waypoint driver | Implemented and route tested |
+| Experiment evaluator and CSV logging | Implemented and exercised |
+| Experiment launch orchestration | Implemented and smoke-tested |
+| Formal experiment matrix | Pending Step 2.11 |
+| Final localization performance validation | Pending |
 
 ## 8. Update Policy
 
@@ -221,7 +312,9 @@ Update this document whenever:
 - A new ROS 2 topic is introduced.
 - A topic's message type changes.
 - A publisher or subscriber is added or removed.
-- A planned topic becomes operational.
-- The localization architecture changes.
+- The simulation or localization architecture changes.
+- Sensor rates are re-measured under a different simulation configuration.
+- A planned component becomes operational.
 
-Only mark a topic as implemented after verifying that it appears in the running ROS 2 graph.
+Only mark a topic or component as verified after confirming it against the implementation or the running ROS 2 graph.
+

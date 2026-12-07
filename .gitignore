@@ -7,6 +7,20 @@ warehouse_ws/log/
 __pycache__/
 *.py[cod]
 
+# Exploratory experiment outputs
+/results/development/
+/warehouse_ws/results/
+
+# Local source backups
+*.py.bak
+*.py.before_*
+*.sdf.bak
+
 # Virtual environments
 venv/
 .venv/
+
+# ROS 2 and colcon build artifacts
+**/build/
+**/install/
+**/log/
